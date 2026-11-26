@@ -4,19 +4,32 @@ from typing import Optional
 
 class Settings(BaseSettings):
     # --- LLM Provider ---
-    llm_provider: str = "openai"
+    # Supported: "groq", "openai", "gemini", "anthropic", "openrouter", "together", "fake"
+    llm_provider: str = "groq"
     llm_api_key: str = ""
     llm_model: str = "llama-3.3-70b-versatile"
+    # Base URL override — set for custom OpenAI-compatible endpoints.
+    # Leave empty to use the provider's default endpoint.
+    llm_base_url: str = ""
     # Fast model for high-volume ops (query gen, evidence extraction).
     # Defaults to llm_model if not set.
     llm_model_fast: str = ""
     llm_tpm_limit: int = 5000
 
-    # Optional HuggingFace fallback (activates WithFallbackLLMProvider if set)
+    # Optional fallback provider (activates WithFallbackLLMProvider if set)
     llm_fallback_provider: str = ""
     llm_fallback_api_key: str = ""
     llm_fallback_model: str = ""
     llm_fallback_base_url: str = "https://router.huggingface.co/v1/chat/completions"
+
+    # --- Image Generation ---
+    # Enable automatic image generation for published posts
+    image_generation_enabled: bool = True
+    # Mode: "auto" (only when post content requires a visual), "always", or "off"
+    image_generation_mode: str = "auto"
+    # Provider: "pollinations" (free, no key required) or "openai" (requires DALL-E key)
+    image_provider: str = "pollinations"
+    image_api_key: str = ""  # Only needed for openai provider
 
     # --- Database ---
     database_url: str = "sqlite+aiosqlite:///./thread.db"

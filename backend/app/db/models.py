@@ -30,6 +30,13 @@ class Agent(Base):
     total_cycles = Column(Integer, default=0, nullable=True)
     total_posts = Column(Integer, default=0, nullable=True)
     total_llm_calls = Column(Integer, default=0, nullable=True)
+    # Multi-provider & conditional image config per agent
+    llm_provider = Column(String, nullable=True)
+    llm_model = Column(String, nullable=True)
+    llm_model_fast = Column(String, nullable=True)
+    llm_base_url = Column(String, nullable=True)
+    llm_api_key = Column(String, nullable=True)
+    image_mode = Column(String, default="auto", nullable=True)  # "auto" | "always" | "off"
 
     persona = relationship("PersonaProfile", back_populates="agent")
     posts = relationship("Post", back_populates="agent", cascade="all, delete-orphan")
@@ -54,6 +61,7 @@ class Post(Base):
     question_id = Column(String, ForeignKey("research_questions.id"), nullable=True)
     rationale = Column(Text, nullable=True)
     sources = Column(JSON, nullable=True)
+    image_url = Column(String, nullable=True)  # AI-generated illustration for the post
 
     agent = relationship("Agent", back_populates="posts")
 

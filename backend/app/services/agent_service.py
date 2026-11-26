@@ -3,9 +3,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import desc
 from app.db.models import Agent, PersonaProfile, Post, ResearchThread, ResearchQuestion, Source, Evidence
-from app.schemas.agent import AgentInitRequest
+from app.schemas.agent import (
+    AgentInitRequest,
+    AgentConfigInput,
+    AgentConfigSummary,
+    AgentSummaryResponse,
+    PersonaInput,
+    WorkspaceResponse,
+    ThreadResponse,
+    QuestionResponse,
+    SourceResponse,
+    EvidenceResponse,
+    BeliefResponse,
+)
 from app.schemas.feed import FeedResponse, PostResponse
 from app.services.persona_service import PersonaService
+from app.llm.provider import get_llm_provider_for_config, FakeLLMProvider
+from app.config import settings
 from fastapi import HTTPException
 import logging
 
@@ -20,10 +34,24 @@ async def initialize_agent(db: AsyncSession, request: AgentInitRequest, persona_
     logger.info("initialization_started")
     agent_id = str(uuid.uuid4())
     persona_id = str(uuid.uuid4())
+    cfg = request.config
+
+    effective_persona_service = persona_service
+    is_test_fake = isinstance(persona_service.llm, FakeLLMProvider) or settings.llm_provider == "fake"
+    if cfg and (cfg.llm_provider or cfg.llm_model or cfg.llm_api_key or cfg.llm_base_url) and not is_test_fake:
+        custom_llm = get_llm_provider_for_config(
+            provider=cfg.llm_provider,
+            model=cfg.llm_model,
+            model_fast=cfg.llm_model_fast,
+            api_key=cfg.llm_api_key,
+            base_url=cfg.llm_base_url,
+            fast=False,
+        )
+        effective_persona_service = PersonaService(llm_provider=custom_llm)
     
     # Generate persona using LLM before modifying the database
     # This might raise an exception which will bubble up and be caught by the router
-    generated_persona = await persona_service.initialize_persona(
+    generated_persona = await effective_persona_service.initialize_persona(
         name=request.persona.name,
         domain=request.persona.domain
     )
@@ -48,7 +76,13 @@ async def initialize_agent(db: AsyncSession, request: AgentInitRequest, persona_
         new_agent = Agent(
             id=agent_id,
             status="ACTIVE",   # ACTIVE from birth — runtime starts after commit
-            persona_id=persona_id
+            persona_id=persona_id,
+            llm_provider=cfg.llm_provider.lower() if cfg and cfg.llm_provider else None,
+            llm_model=cfg.llm_model if cfg and cfg.llm_model else None,
+            llm_model_fast=cfg.llm_model_fast if cfg and cfg.llm_model_fast else None,
+            llm_base_url=cfg.llm_base_url if cfg and cfg.llm_base_url else None,
+            llm_api_key=cfg.llm_api_key if cfg and cfg.llm_api_key else None,
+            image_mode=(cfg.image_mode or "auto").lower() if cfg else "auto",
         )
         db.add(new_agent)
 
@@ -129,7 +163,8 @@ async def get_agent_feed(db: AsyncSession, agent_id: str) -> FeedResponse:
                 rationale=post.rationale,
                 sources=post.sources or [],
                 status="PUBLISHED",
-                is_candidate=False
+                is_candidate=False,
+                image_url=getattr(post, 'image_url', None),
             )
         )
         
@@ -173,7 +208,64 @@ async def get_debug_state(db: AsyncSession, agent_id: str) -> dict:
         "posts_count": posts_count.scalar() or 0,
         "cycles_count": cycles_count.scalar() or 0
     }
-from app.schemas.agent import WorkspaceResponse, ThreadResponse, QuestionResponse, SourceResponse, EvidenceResponse, BeliefResponse
+async def list_agents(db: AsyncSession) -> list[AgentSummaryResponse]:
+    from sqlalchemy.orm import selectinload
+    res = await db.execute(
+        select(Agent).options(selectinload(Agent.persona)).order_by(desc(Agent.created_at)).limit(25)
+    )
+    agents = res.scalars().all()
+    summaries = []
+    for a in agents:
+        if not a.persona:
+            continue
+        summaries.append(
+            AgentSummaryResponse(
+                id=a.id,
+                status=a.status,
+                runtime_status=a.runtime_status,
+                created_at=a.created_at,
+                persona=PersonaInput(name=a.persona.name, domain=a.persona.domain),
+                llm_provider=a.llm_provider or settings.llm_provider,
+                llm_model=a.llm_model or settings.llm_model,
+                image_mode=a.image_mode or settings.image_generation_mode or "auto",
+                total_posts=a.total_posts or 0,
+                total_cycles=a.total_cycles or 0,
+            )
+        )
+    return summaries
+
+
+async def update_agent_config(db: AsyncSession, agent_id: str, cfg: AgentConfigInput) -> AgentConfigSummary:
+    agent = await db.get(Agent, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    if "llm_provider" in cfg.model_fields_set:
+        agent.llm_provider = cfg.llm_provider.lower() if cfg.llm_provider else None
+    if "llm_model" in cfg.model_fields_set:
+        agent.llm_model = cfg.llm_model or None
+    if "llm_model_fast" in cfg.model_fields_set:
+        agent.llm_model_fast = cfg.llm_model_fast or None
+    if "llm_base_url" in cfg.model_fields_set:
+        agent.llm_base_url = cfg.llm_base_url or None
+    if "llm_api_key" in cfg.model_fields_set and cfg.llm_api_key is not None:
+        # Empty string clears the custom key override; non-empty updates it
+        agent.llm_api_key = cfg.llm_api_key or None
+    if "image_mode" in cfg.model_fields_set and cfg.image_mode:
+        agent.image_mode = cfg.image_mode.lower()
+
+    await db.commit()
+    await db.refresh(agent)
+
+    return AgentConfigSummary(
+        llm_provider=agent.llm_provider or settings.llm_provider,
+        llm_model=agent.llm_model or settings.llm_model,
+        llm_model_fast=agent.llm_model_fast or settings.effective_fast_model,
+        llm_base_url=agent.llm_base_url,
+        has_custom_api_key=bool(agent.llm_api_key),
+        image_mode=agent.image_mode or settings.image_generation_mode or "auto",
+    )
+
 
 async def get_agent_workspace(db: AsyncSession, agent_id: str) -> WorkspaceResponse:
     from sqlalchemy.orm import selectinload
@@ -231,7 +323,15 @@ async def get_agent_workspace(db: AsyncSession, agent_id: str) -> WorkspaceRespo
     return WorkspaceResponse(
         agent_id=agent.id,
         status=agent.status,
-        persona={"name": agent.persona.name, "domain": agent.persona.domain},
+        persona=PersonaInput(name=agent.persona.name, domain=agent.persona.domain),
+        runtime_config=AgentConfigSummary(
+            llm_provider=agent.llm_provider or settings.llm_provider,
+            llm_model=agent.llm_model or settings.llm_model,
+            llm_model_fast=agent.llm_model_fast or settings.effective_fast_model,
+            llm_base_url=agent.llm_base_url,
+            has_custom_api_key=bool(agent.llm_api_key),
+            image_mode=agent.image_mode or settings.image_generation_mode or "auto",
+        ),
         threads=threads_resp,
         sources=sources_resp
     )

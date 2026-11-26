@@ -12,6 +12,8 @@ export function FeedPost({ post, domain, index }: FeedPostProps) {
   const [showRationale, setShowRationale] = useState(false);
   const [showSources,   setShowSources]   = useState(false);
   const [showGateDetails, setShowGateDetails] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageError, setImageError] = useState(false);
 
   const timeAgo = formatDistanceToNow(new Date(post.createdAt), { addSuffix: true });
   const isRejected = post.status === 'REJECTED' || post.status === 'FAILED';
@@ -56,6 +58,63 @@ export function FeedPost({ post, domain, index }: FeedPostProps) {
           </span>
         )}
       </div>
+
+      {/* Post Image (only rendered when post required a visual) */}
+      {post.image_url && !imageError && (
+        <div style={{
+          marginBottom: 16,
+          borderRadius: 10,
+          overflow: 'hidden',
+          backgroundColor: 'var(--color-bg-subtle)',
+          border: '1px solid var(--color-border)',
+          minHeight: imageLoaded ? undefined : 140,
+          position: 'relative',
+        }}>
+          {!imageLoaded && (
+            <div style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--color-text-tertiary)',
+              fontSize: 12,
+            }}>
+              Generating visual…
+            </div>
+          )}
+          <img
+            src={post.image_url}
+            alt="Visual illustration for this post"
+            onLoad={() => setImageLoaded(true)}
+            onError={() => setImageError(true)}
+            style={{
+              display: 'block',
+              opacity: imageLoaded ? 1 : 0,
+              transition: 'opacity 0.25s ease',
+              width: '100%',
+              height: 'auto',
+              maxHeight: 340,
+              objectFit: 'cover',
+            }}
+          />
+          {imageLoaded && (
+            <div style={{
+              padding: '5px 10px',
+              fontSize: 10,
+              color: 'var(--color-text-tertiary)',
+              borderTop: '1px solid var(--color-border)',
+              background: 'var(--color-bg-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+            }}>
+              <span>✦</span>
+              <span>Auto-generated visual (editorial relevance triggered)</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Body text */}
       <p style={{

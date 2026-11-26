@@ -39,6 +39,17 @@ MIGRATIONS = [
     ("sources", "first_seen_at", "DATETIME", None),
     ("sources", "last_seen_at", "DATETIME", None),
 
+    # Post — AI-generated image
+    ("posts", "image_url", "VARCHAR", None),
+
+    # Agent — multi-provider & conditional image settings
+    ("agents", "llm_provider", "VARCHAR", None),
+    ("agents", "llm_model", "VARCHAR", None),
+    ("agents", "llm_model_fast", "VARCHAR", None),
+    ("agents", "llm_base_url", "VARCHAR", None),
+    ("agents", "llm_api_key", "VARCHAR", None),
+    ("agents", "image_mode", "VARCHAR", "'auto'"),
+
     # AgentCycle — use INTEGER for counts
     # (existing rows used Float; new rows use Integer — SQLite handles both)
     # No migration needed; existing schema already works.

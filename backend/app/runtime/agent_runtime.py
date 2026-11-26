@@ -27,7 +27,7 @@ import logging
 from app.config import settings
 from app.db.database import AsyncSessionLocal
 from app.db.models import Agent
-from app.llm.provider import get_llm_provider, get_fast_llm_provider
+from app.llm.provider import get_llm_provider, get_fast_llm_provider, get_llm_provider_for_config
 from app.llm.provider import ProviderQuotaExhausted
 from app.research.search import get_search_provider
 from app.research.service import ResearchService
@@ -112,8 +112,27 @@ class RuntimeManager:
                     await budget.reset_cycle()
 
                     async with AsyncSessionLocal() as db:
-                        llm = get_llm_provider()
-                        fast_llm = get_fast_llm_provider()
+                        agent = await db.get(Agent, agent_id)
+                        if agent and (agent.llm_provider or agent.llm_model or agent.llm_api_key or agent.llm_base_url) and settings.llm_provider != "fake":
+                            llm = get_llm_provider_for_config(
+                                provider=agent.llm_provider,
+                                model=agent.llm_model,
+                                model_fast=agent.llm_model_fast,
+                                api_key=agent.llm_api_key,
+                                base_url=agent.llm_base_url,
+                                fast=False,
+                            )
+                            fast_llm = get_llm_provider_for_config(
+                                provider=agent.llm_provider,
+                                model=agent.llm_model,
+                                model_fast=agent.llm_model_fast,
+                                api_key=agent.llm_api_key,
+                                base_url=agent.llm_base_url,
+                                fast=True,
+                            )
+                        else:
+                            llm = get_llm_provider()
+                            fast_llm = get_fast_llm_provider()
                         search_provider = get_search_provider()
 
                         research_svc = ResearchService(

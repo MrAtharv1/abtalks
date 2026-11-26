@@ -81,9 +81,14 @@ class BeliefService:
     async def synthesize_for_question(self, question_id: str):
         logger.info(f"[MEMORY] belief_synthesis_started for {question_id}")
         
-        # Load question and all its evidence
+        # Load question, its thread, and all its evidence
         result = await self.db.execute(
-            select(ResearchQuestion).options(selectinload(ResearchQuestion.evidence)).where(ResearchQuestion.id == question_id)
+            select(ResearchQuestion)
+            .options(
+                selectinload(ResearchQuestion.evidence),
+                selectinload(ResearchQuestion.thread),
+            )
+            .where(ResearchQuestion.id == question_id)
         )
         question = result.scalar_one_or_none()
         if not question or not question.evidence:
@@ -174,7 +179,13 @@ class BeliefService:
         if not new_evidence_list:
             return
             
-        evidence_str = self._format_evidence(new_evidence_list)
+        # Skip evidence already linked to this belief to avoid duplicate confidence shifts
+        existing_ev_ids = {link.evidence_id for link in belief.evidence_links}
+        unseen_evidence = [e for e in new_evidence_list if e.id not in existing_ev_ids]
+        if not unseen_evidence:
+            return
+
+        evidence_str = self._format_evidence(unseen_evidence)
         prompt = REVISION_PROMPT.format(statement=belief.statement, scope=belief.scope, evidence=evidence_str)
         
         analysis = await self.llm.generate_structured(prompt=prompt, schema=BeliefRevisionAnalysis)
@@ -187,7 +198,7 @@ class BeliefService:
             if ans.relationship == "UNRELATED":
                 continue
                 
-            ev = next((e for e in new_evidence_list if e.id == ans.evidence_id), None)
+            ev = next((e for e in unseen_evidence if e.id == ans.evidence_id), None)
             if not ev:
                 continue
                 

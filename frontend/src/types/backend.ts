@@ -3,12 +3,44 @@ export interface PersonaInput {
   domain: string;
 }
 
+export interface AgentConfigInput {
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_model_fast?: string | null;
+  llm_base_url?: string | null;
+  llm_api_key?: string | null;
+  image_mode?: 'auto' | 'always' | 'off';
+}
+
+export interface AgentConfigSummary {
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_model_fast?: string | null;
+  llm_base_url?: string | null;
+  has_custom_api_key: boolean;
+  image_mode: 'auto' | 'always' | 'off' | string;
+}
+
 export interface AgentInitRequest {
   persona: PersonaInput;
+  config?: AgentConfigInput;
 }
 
 export interface AgentInitResponse {
   agentId: string;
+}
+
+export interface AgentSummaryResponse {
+  id: string;
+  status: string;
+  runtime_status: string;
+  created_at: string;
+  persona: PersonaInput;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  image_mode: string;
+  total_posts: number;
+  total_cycles: number;
 }
 
 export interface PostResponse {
@@ -22,6 +54,7 @@ export interface PostResponse {
   rejection_reason?: string;
   editorial_score?: number;
   quality_gate_checks?: { name: string; passed: boolean; details: string }[];
+  image_url?: string;
 }
 
 export interface FeedResponse {
@@ -102,6 +135,7 @@ export interface WorkspaceResponse {
   agent_id: string;
   status: string;
   persona: PersonaInput;
+  runtime_config?: AgentConfigSummary;
   threads: ThreadResponse[];
   sources: SourceResponse[];
 }
@@ -116,4 +150,18 @@ export interface DemoResearchRun {
   beliefUpdates: string[];
   decision: 'POST_PUBLISHED' | 'POST_REJECTED' | 'NO_POST_COOLDOWN';
   rationaleSummary: string;
+}
+
+export interface ProviderConfig {
+  provider: string;
+  model: string;
+  model_fast: string;
+  fallback_provider: string | null;
+  fallback_model: string | null;
+  search_provider: string;
+  image_generation_enabled: boolean;
+  image_generation_mode?: string;
+  image_provider: string | null;
+  supported_providers: string[];
+  default_models?: Record<string, string>;
 }

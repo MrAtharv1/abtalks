@@ -1,33 +1,80 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { StatusBadge } from './StatusBadge';
 import { FeedPanel } from './FeedPanel';
 import { WorkspacePanel } from './WorkspacePanel';
 import { Spinner } from './CreateAgent';
-import type { AgentStatus, WorkspaceResponse, FeedResponse } from '../types/backend';
+import { endpoints } from '../api/endpoints';
+import type { AgentStatus, WorkspaceResponse, FeedResponse, AgentSummaryResponse } from '../types/backend';
 
 type Tab = 'feed' | 'workspace';
 
 interface AgentWorkspaceProps {
-  agentId:    string;
-  status:     AgentStatus | null;
-  workspace:  WorkspaceResponse | null;
-  feed:       FeedResponse | null;
-  error:      string | null;
-  isStarting: boolean;
-  isStopping: boolean;
-  isDemoMode?: boolean;
-  onStart:    () => void;
-  onStop:     () => void;
-  onReset:    () => void;
-  onExitDemo?: () => void;
+  agentId:        string;
+  status:         AgentStatus | null;
+  workspace:      WorkspaceResponse | null;
+  feed:           FeedResponse | null;
+  error:          string | null;
+  isStarting:     boolean;
+  isStopping:     boolean;
+  isDemoMode?:    boolean;
+  onStart:        () => void;
+  onStop:         () => void;
+  onReset:        () => void;
+  onSelectAgent?: (agentId: string) => void;
+  onRefresh?:     () => void;
+  onExitDemo?:    () => void;
 }
 
 export function AgentWorkspace({
   agentId, status, workspace, feed, error,
-  isStarting, isStopping, isDemoMode, onStart, onStop, onReset, onExitDemo,
+  isStarting, isStopping, isDemoMode, onStart, onStop, onReset, onSelectAgent, onRefresh, onExitDemo,
 }: AgentWorkspaceProps) {
   const [tab, setTab] = useState<Tab>('feed');
   const [showMenu, setShowMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [agentsList, setAgentsList] = useState<AgentSummaryResponse[]>([]);
+
+  const [editProvider, setEditProvider] = useState('');
+  const [editModel, setEditModel] = useState('');
+  const [editApiKey, setEditApiKey] = useState('');
+  const [editBaseUrl, setEditBaseUrl] = useState('');
+  const [editImageMode, setEditImageMode] = useState<'auto' | 'always' | 'off'>('auto');
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+
+  useEffect(() => {
+    if (!isDemoMode && showMenu) {
+      endpoints.listAgents().then(setAgentsList).catch(() => {});
+    }
+  }, [isDemoMode, showMenu]);
+
+  const openSettingsModal = () => {
+    setShowMenu(false);
+    setEditProvider(workspace?.runtime_config?.llm_provider || '');
+    setEditModel(workspace?.runtime_config?.llm_model || '');
+    setEditBaseUrl(workspace?.runtime_config?.llm_base_url || '');
+    setEditApiKey('');
+    setEditImageMode((workspace?.runtime_config?.image_mode as 'auto' | 'always' | 'off') || 'auto');
+    setShowSettings(true);
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isDemoMode) return;
+    setIsSavingConfig(true);
+    try {
+      await endpoints.updateAgentConfig(agentId, {
+        llm_provider: editProvider || null,
+        llm_model: editModel.trim() || null,
+        llm_base_url: editBaseUrl.trim() || null,
+        ...(editApiKey.trim() ? { llm_api_key: editApiKey.trim() } : {}),
+        image_mode: editImageMode,
+      });
+      setShowSettings(false);
+      onRefresh?.();
+    } finally {
+      setIsSavingConfig(false);
+    }
+  };
 
   const isActive  = status?.status === 'ACTIVE';
   const runtimeState = status?.state ?? '';
@@ -273,6 +320,11 @@ export function AgentWorkspace({
                 <p style={{ fontSize: 11, color: 'var(--color-text-tertiary)' }}>
                   {personaDomain}
                 </p>
+                {workspace?.runtime_config && (
+                  <p style={{ fontSize: 10, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+                    {workspace.runtime_config.llm_provider} · {(workspace.runtime_config.llm_model || '').split('/').pop()} · img:{workspace.runtime_config.image_mode}
+                  </p>
+                )}
               </div>
 
               {/* Controls */}
@@ -294,6 +346,33 @@ export function AgentWorkspace({
                 />
               )}
 
+              {!isDemoMode && (
+                <MenuButton
+                  id="configure-agent-btn"
+                  label="Model & Image Settings"
+                  icon={<SettingsIcon />}
+                  onClick={openSettingsModal}
+                />
+              )}
+
+              {/* Switch between other created agents */}
+              {!isDemoMode && onSelectAgent && agentsList.filter(a => a.id !== agentId).length > 0 && (
+                <div style={{ borderTop: '1px solid var(--color-border)', padding: '6px 0' }}>
+                  <p style={{ padding: '4px 14px', fontSize: 10, fontWeight: 600, color: 'var(--color-text-tertiary)', textTransform: 'uppercase' }}>
+                    Switch Agent
+                  </p>
+                  {agentsList.filter(a => a.id !== agentId).slice(0, 4).map(a => (
+                    <MenuButton
+                      key={a.id}
+                      id={`switch-agent-${a.id}`}
+                      label={`${a.persona.name} (${a.llm_provider || 'default'})`}
+                      icon={<DotMini />}
+                      onClick={() => { setShowMenu(false); onSelectAgent(a.id); }}
+                    />
+                  ))}
+                </div>
+              )}
+
               {/* Separator + reset */}
               <div style={{ borderTop: '1px solid var(--color-border)', padding: '4px 0' }}>
                 <MenuButton
@@ -308,6 +387,118 @@ export function AgentWorkspace({
           )}
         </div>
       </header>
+
+      {/* ─── Runtime / Image Settings Modal ──────────────────────── */}
+      {showSettings && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(0,0,0,0.45)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 200,
+          padding: 16,
+        }}>
+          <div style={{
+            width: '100%',
+            maxWidth: 400,
+            background: 'var(--color-bg)',
+            border: '1px solid var(--color-border)',
+            borderRadius: 12,
+            padding: 22,
+          }}>
+            <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-text)', marginBottom: 4 }}>
+              Agent Runtime Settings
+            </h3>
+            <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 16 }}>
+              Switch LLM provider, model, or conditional post illustration mode for {personaName}.
+            </p>
+            <form onSubmit={handleSaveConfig} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Provider</label>
+                <select
+                  value={editProvider}
+                  onChange={e => setEditProvider(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 13 }}
+                >
+                  <option value="groq">Groq</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="together">Together AI</option>
+                  <option value="ollama">Ollama (Local)</option>
+                  <option value="huggingface">HuggingFace</option>
+                  <option value="custom">Custom URL</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Model ID</label>
+                <input
+                  type="text"
+                  value={editModel}
+                  onChange={e => setEditModel(e.target.value)}
+                  placeholder="Model name"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 13 }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
+                  API Key Override {workspace?.runtime_config?.has_custom_api_key ? '(saved — leave blank to keep)' : '(optional)'}
+                </label>
+                <input
+                  type="password"
+                  value={editApiKey}
+                  onChange={e => setEditApiKey(e.target.value)}
+                  placeholder="Enter new key to override"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 13 }}
+                />
+              </div>
+              {(editProvider === 'custom' || editProvider === 'ollama') && (
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Base URL</label>
+                  <input
+                    type="text"
+                    value={editBaseUrl}
+                    onChange={e => setEditBaseUrl(e.target.value)}
+                    placeholder="https://.../v1/chat/completions"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 13 }}
+                  />
+                </div>
+              )}
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Post Illustrations</label>
+                <select
+                  value={editImageMode}
+                  onChange={e => setEditImageMode(e.target.value as 'auto' | 'always' | 'off')}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 13 }}
+                >
+                  <option value="auto">Smart — only if post requires visual</option>
+                  <option value="always">Always generate visual</option>
+                  <option value="off">Off — text only</option>
+                </select>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  style={{ padding: '7px 14px', borderRadius: 7, border: '1px solid var(--color-border)', background: 'var(--color-bg-subtle)', color: 'var(--color-text)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingConfig}
+                  style={{ padding: '7px 14px', borderRadius: 7, border: 'none', background: 'var(--color-text)', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  {isSavingConfig ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ─── Content ─────────────────────────────────────────────────── */}
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
@@ -575,5 +766,20 @@ function PlusIcon() {
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
       <path d="M6 2V10M2 6H10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
     </svg>
+  );
+}
+
+function SettingsIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+      <circle cx="6" cy="6" r="2" stroke="currentColor" strokeWidth="1.3"/>
+      <path d="M6 1.5V2.8M6 9.2V10.5M1.5 6H2.8M9.2 6H10.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
+    </svg>
+  );
+}
+
+function DotMini() {
+  return (
+    <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-text-tertiary)', display: 'inline-block' }} />
   );
 }

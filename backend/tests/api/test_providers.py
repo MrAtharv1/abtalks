@@ -162,7 +162,7 @@ async def test_tpd_429_raises_quota_exhausted():
 
 @pytest.mark.asyncio
 async def test_tpm_429_raises_quota_exhausted_immediately():
-    """TPM 429 must raise ProviderQuotaExhausted immediately — no retry."""
+    """TPM 429 retries up to max_tpm_retries (2) with backoff, then raises ProviderQuotaExhausted."""
     provider = DefaultLLMProvider(model="llama-3.3-70b-versatile")
     call_count = 0
 
@@ -182,8 +182,8 @@ async def test_tpm_429_raises_quota_exhausted_immediately():
         with pytest.raises(ProviderQuotaExhausted, match="TPM rate limit exceeded"):
             await provider.generate_structured("test prompt", GeneratedPersona)
 
-    # 1 initial call, no retries
-    assert call_count == 1
+    # 1 initial call + 2 TPM backoff retries = 3 calls
+    assert call_count == 3
 
 
 @pytest.mark.asyncio

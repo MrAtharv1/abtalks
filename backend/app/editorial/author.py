@@ -77,6 +77,14 @@ class AuthorService:
         research_status = run.status if run else "UNKNOWN"
 
         valid_sources = ", ".join(known_evidence_ids) if known_evidence_ids else "None"
+        image_mode = (getattr(agent, "image_mode", None) or "auto").lower()
+        image_instruction = (
+            "Visual Policy: Set requires_image=true and provide a concise visual image_prompt (under 180 chars, NO text/labels inside the image) "
+            "ONLY if this post describes a concrete system architecture, boundary, or empirical shift that genuinely benefits from an illustration. "
+            "For routine updates or purely conceptual text, set requires_image=false and image_prompt=null.\n"
+            if image_mode != "off"
+            else "Visual Policy: Set requires_image=false and image_prompt=null.\n"
+        )
         prompt = (
             f"Write a comprehensive post based on this candidate. The post MUST be at least 150 characters long.\n"
             f"Persona Voice: {agent.persona.voice_style}\n"
@@ -87,6 +95,7 @@ class AuthorService:
             f"Trigger Evidence Context: {trigger_evidence}\n"
             f"Research Status: {research_status}\n"
             f"Valid Source IDs: {valid_sources}\n"
+            f"{image_instruction}"
             f"IMPORTANT: For 'source_ids', you MUST select ONLY from the Valid Source IDs provided above. Do not invent or hallucinate source IDs. If none are provided, use an empty list.\n"
             f"IMPORTANT: Do not conflate the magnitude of belief change with the absolute confidence level. Maintain appropriate uncertainty based on Current Belief Confidence.\n"
             f"IMPORTANT: If Research Status is PARTIAL, explicitly acknowledge that evidence is limited and avoid definitive or overly strong generalized claims.\n"
@@ -163,6 +172,41 @@ class AuthorService:
 
             await self.db.commit()
             logger.info(f"[EDITORIAL] candidate_published candidate_id={candidate.id}")
+
+            # --- Conditional post image generation (only if required / configured) ---
+            try:
+                from app.config import settings
+                from app.services.image_service import generate_post_image
+
+                eff_mode = (getattr(agent, "image_mode", None) or settings.image_generation_mode or "auto").lower()
+                wants_image = bool(gen_post.requires_image or (gen_post.image_prompt and gen_post.image_prompt.strip()))
+
+                should_generate = False
+                if eff_mode == "always":
+                    should_generate = True
+                elif eff_mode == "auto" and settings.image_generation_enabled:
+                    should_generate = wants_image
+
+                if should_generate:
+                    image_url = await generate_post_image(
+                        post_text=gen_post.text,
+                        belief_statement=belief_statement,
+                        style="editorial",
+                        custom_prompt=gen_post.image_prompt,
+                        force=(eff_mode == "always"),
+                    )
+                    if image_url:
+                        post.image_url = image_url
+                        await self.db.commit()
+                        logger.info(f"[EDITORIAL] post_image_generated post_id={post.id} mode={eff_mode}")
+                else:
+                    logger.info(
+                        f"[EDITORIAL] post_image_skipped post_id={post.id} "
+                        f"mode={eff_mode} requires_image={gen_post.requires_image}"
+                    )
+            except Exception as img_err:
+                logger.warning(f"[EDITORIAL] Image generation failed (non-fatal): {img_err}")
+
             return post
 
         except Exception as e:

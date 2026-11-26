@@ -212,11 +212,16 @@ class AgentCycleContext:
                                 f"[RUNTIME] belief_unchanged delta={belief_change_delta:.3f}"
                             )
 
-                    # Track contradictions
-                    contradiction_count = sum(
-                        1 for _ in (ev for ev_id in evidence_ids
-                                    for ev in [])  # placeholder, counted in research service
-                    )
+                    # Track real contradictions from persisted Evidence
+                    if evidence_ids:
+                        from app.db.models import Evidence
+                        from sqlalchemy import func
+                        contra_res = await self.db.execute(
+                            select(func.count(Evidence.id))
+                            .where(Evidence.id.in_(evidence_ids))
+                            .where(Evidence.polarity == "CONTRADICTS")
+                        )
+                        contradiction_count = contra_res.scalar() or 0
 
                     if self.runtime_state:
                         self.runtime_state.record_successful_research()

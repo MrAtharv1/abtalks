@@ -12,6 +12,7 @@ function App() {
     startAgent,
     stopAgent,
     resetAgent,
+    selectAgent,
     status,
     workspace,
     feed,
@@ -19,6 +20,7 @@ function App() {
     isDemoMode,
     enableDemoMode,
     disableDemoMode,
+    forceRefresh,
   } = useAgentState();
 
   // No agent yet and not in demo mode — show creation screen
@@ -28,6 +30,7 @@ function App() {
         onInit={initAgent}
         isInitializing={isInitializing}
         onEnableDemo={enableDemoMode}
+        onSelectAgent={selectAgent}
       />
     );
   }
@@ -46,6 +49,8 @@ function App() {
       onStart={startAgent}
       onStop={stopAgent}
       onReset={resetAgent}
+      onSelectAgent={selectAgent}
+      onRefresh={forceRefresh}
       onExitDemo={disableDemoMode}
     />
   );

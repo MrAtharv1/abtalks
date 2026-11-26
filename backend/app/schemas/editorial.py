@@ -24,3 +24,11 @@ class GeneratedPost(BaseModel):
     uncertainty_level: str
     rationale: GeneratedEditorialRationale
     source_ids: List[str] # The LLM will pick from the available Evidence source IDs
+    requires_image: bool = Field(
+        default=False,
+        description="Set to true ONLY if a visual diagram or illustration genuinely helps explain this post. Keep false for routine or purely textual updates."
+    )
+    image_prompt: Optional[str] = Field(
+        default=None,
+        description="If requires_image is true, a concise visual illustration description under 200 chars with no text in image. Otherwise null."
+    )

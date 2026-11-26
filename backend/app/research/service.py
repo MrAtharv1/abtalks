@@ -100,9 +100,8 @@ class ResearchService:
             search_results = search_results[:3]
             logger.info(f"[SEARCH] results_limited_to: {len(search_results)}")
             
-            # 5. Process Sources with Bounded Concurrency
-            # Serialize LLM evidence extraction to avoid TPM bursts within a minute window
-            semaphore = asyncio.Semaphore(1)
+            # 5. Process Sources with Concurrent I/O Fetching (LLM rate-limiting handled by provider limiter)
+            semaphore = asyncio.Semaphore(3)
             
             async def process_source(norm_url, search_res):
                 async with semaphore:
@@ -110,7 +109,7 @@ class ResearchService:
                         return None, None
                     logger.info(f"[SOURCE] discovered: {norm_url}")
                     
-                    # 1. DB: Check if source exists
+                    # 1. DB: Check if source exists AND if already processed for this question (skip redundant HTTP fetch!)
                     from app.db.database import AsyncSessionLocal
                     async with AsyncSessionLocal() as session:
                         existing_source = await session.execute(select(Source).where(Source.canonical_url == norm_url))
@@ -118,6 +117,26 @@ class ResearchService:
                         source_id = source.id if source else None
                         source_url = source.url if source else None
                         source_quality_score = source.quality_score if source else None
+
+                        if source_id:
+                            past_runs_res = await session.execute(
+                                select(ResearchRun)
+                                .where(ResearchRun.question_id == question.id)
+                                .where(ResearchRun.status == "COMPLETED")
+                            )
+                            processed_before = any(
+                                past_run.sources_processed and norm_url in past_run.sources_processed
+                                for past_run in past_runs_res.scalars().all()
+                            )
+                            if processed_before:
+                                cached_ev_res = await session.execute(
+                                    select(Evidence)
+                                    .where(Evidence.source_id == source_id)
+                                    .where(Evidence.question_id == question.id)
+                                )
+                                cached_ev = cached_ev_res.scalars().all()
+                                logger.info(f"[EVIDENCE] cache hit (skipped HTTP + LLM), loaded {len(cached_ev)} items for {norm_url}")
+                                return norm_url, [e.id for e in cached_ev]
                     
                     if not source_id:
                         try:
@@ -174,11 +193,11 @@ class ResearchService:
                         return None, None
                         
                     # --- Context Chunking for Token Reduction (Ordered) ---
-                    stop_words = {"what", "how", "why", "is", "are", "the", "a", "an", "do", "does", "did", "in", "of", "for", "to", "and", "or", "on"}
+                    stop_words = {"what", "how", "why", "is", "are", "the", "a", "an", "do", "does", "did", "in", "of", "for", "to", "and", "or", "on", "with", "when", "can", "how"}
                     import re
-                    keywords = set(re.findall(r'\b\w+\b', question.question.lower())) - stop_words
+                    keywords = {w for w in re.findall(r'\b\w+\b', question.question.lower()) if len(w) >= 3} - stop_words
                     
-                    chunk_size = 1500
+                    chunk_size = 1100
                     chunks = []
                     for i in range(0, len(content_text), chunk_size):
                         chunks.append((i, content_text[i:i+chunk_size]))
@@ -195,34 +214,11 @@ class ResearchService:
                     # Restore original document order
                     top_chunks.sort(key=lambda x: x[1])
                     
-                    if top_chunks and any(score > 0 for score, _, _ in top_chunks):
-                        filtered_text = "\n...\n".join(text for _, _, text in top_chunks)
+                    if top_chunks and (any(score > 0 for score, _, _ in top_chunks) or not keywords):
+                        filtered_text = "\n...\n".join(text for _, _, text in top_chunks)[:3400]
                     else:
                         logger.info(f"[EVIDENCE] Skipping {norm_url} due to 0 keyword matches")
                         return norm_url, []
-
-                    # --- Evidence Caching (Fix #5) ---
-                    async with AsyncSessionLocal() as session:
-                        past_runs_res = await session.execute(
-                            select(ResearchRun)
-                            .where(ResearchRun.question_id == question.id)
-                            .where(ResearchRun.status == "COMPLETED")
-                        )
-                        processed_before = False
-                        for past_run in past_runs_res.scalars().all():
-                            if past_run.sources_processed and norm_url in past_run.sources_processed:
-                                processed_before = True
-                                break
-                                
-                        if processed_before:
-                            cached_ev_res = await session.execute(
-                                select(Evidence)
-                                .where(Evidence.source_id == source_id)
-                                .where(Evidence.question_id == question.id)
-                            )
-                            cached_ev = cached_ev_res.scalars().all()
-                            logger.info(f"[EVIDENCE] skipped LLM extraction, loaded {len(cached_ev)} cached items for {norm_url}")
-                            return norm_url, [e.id for e in cached_ev]
 
                     # 6. Extract Evidence
                     logger.info(f"[EVIDENCE] extraction_started for {norm_url}")

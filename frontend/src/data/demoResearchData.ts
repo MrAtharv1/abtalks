@@ -340,12 +340,45 @@ export const DEMO_THREADS: ThreadResponse[] = [
   },
 ];
 
+const SCHEMA_FIREWALL_SVG =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320" width="800" height="320">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="320" fill="url(#bg)"/>
+  <g stroke="#334155" stroke-width="1" opacity="0.35">
+    <line x1="0" y1="80" x2="800" y2="80"/><line x1="0" y1="160" x2="800" y2="160"/><line x1="0" y1="240" x2="800" y2="240"/>
+    <line x1="200" y1="0" x2="200" y2="320"/><line x1="400" y1="0" x2="400" y2="320"/><line x1="600" y1="0" x2="600" y2="320"/>
+  </g>
+  <rect x="64" y="105" width="175" height="110" rx="12" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+  <text x="151" y="148" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="11" font-weight="600">UNTRUSTED PLANNER</text>
+  <text x="151" y="175" text-anchor="middle" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="15" font-weight="700">LLM Query Output</text>
+  <rect x="312" y="88" width="176" height="144" rx="14" fill="#1e1b4b" stroke="url(#accent)" stroke-width="2.5"/>
+  <text x="400" y="132" text-anchor="middle" fill="#a78bfa" font-family="system-ui,sans-serif" font-size="11" font-weight="700">TYPED FIREWALL</text>
+  <text x="400" y="160" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="15" font-weight="700">Schema + Regex Gate</text>
+  <text x="400" y="192" text-anchor="middle" fill="#34d399" font-family="system-ui,sans-serif" font-size="13" font-weight="700">-97.4% Attack Surface</text>
+  <rect x="561" y="105" width="175" height="110" rx="12" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-width="1.5"/>
+  <text x="648" y="148" text-anchor="middle" fill="#6ee7b7" font-family="system-ui,sans-serif" font-size="11" font-weight="600">ISOLATED BOUNDARY</text>
+  <text x="648" y="175" text-anchor="middle" fill="#ecfdf5" font-family="system-ui,sans-serif" font-size="15" font-weight="700">Tool Execution</text>
+  <path d="M239 160 L304 160" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 4"/>
+  <path d="M488 160 L553 160" stroke="#10b981" stroke-width="2.5"/>
+</svg>`);
+
 export const DEMO_POSTS: PostResponse[] = [
   {
     id: 'post-published-02',
     createdAt: '2026-11-17T21:45:00Z',
     status: 'PUBLISHED',
     is_candidate: false,
+    image_url: SCHEMA_FIREWALL_SVG,
     text: `Why typed schema firewalls beat prompt alignment: As autonomous agents gain direct API access, relying on model training to reject malicious parameters is an architectural dead end. Berkeley SkyLab's latest empirical benchmark demonstrated that enforcing rigid Pydantic and regex schema constraints at the tool boundary reduces injection attack surfaces by 97.4% without modifying model weights. When you treat the LLM as an untrusted query generator and validate every field cryptographically before dispatch, prompt injection ceases to be a system vulnerability and becomes a simple schema validation error.`,
     rationale: `Why selected: High novelty score (1.0) and strong empirical confirmation (+0.19 confidence lift on Schema Firewalls). Why now: Recent industry focus has over-indexed on conversational guardrails while neglecting deterministic boundary validation. Evidence basis: Berkeley SkyLab and OWASP LLM01 findings.`,
     sources: [

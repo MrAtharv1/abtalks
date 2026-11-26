@@ -106,6 +106,12 @@ export function useAgentState() {
     poller.setIsPolling(false);
   }, [poller]);
 
+  const selectAgent = useCallback((id: string) => {
+    setIsDemoMode(false);
+    setLiveAgentId(id);
+    poller.setIsPolling(true);
+  }, [poller]);
+
   const enableDemoMode = useCallback(() => {
     setIsDemoMode(true);
     poller.setIsPolling(false);
@@ -137,6 +143,7 @@ export function useAgentState() {
     startAgent,
     stopAgent,
     resetAgent,
+    selectAgent,
     status: activeStatus,
     workspace: activeWorkspace,
     feed: activeFeed,

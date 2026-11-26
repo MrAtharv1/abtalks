@@ -10,6 +10,7 @@ class PostResponse(BaseModel):
     sources: List[str] = Field(default_factory=list)
     status: str = "PUBLISHED"
     is_candidate: bool = False
+    image_url: Optional[str] = None
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 
